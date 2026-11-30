@@ -242,8 +242,10 @@ larger root" step.
 ### Triangles with Cramer's rule
 
 Setting ${tex`\mathbf e + t\mathbf d = \mathbf a + \beta(\mathbf b - \mathbf a) + \gamma(\mathbf c - \mathbf a)`}
-gives a ${tex`3\times3`} system in ${tex`\beta, \gamma, t`}. Cramer's
-rule solves it with shared subterms, and the test **terminates early**:
+gives a ${tex`3\times3`} system in ${tex`\beta, \gamma, t`}. **Cramer's
+rule** solves it with determinants: ${tex`M`} is the determinant of the matrix, and each unknown is the
+determinant of the matrix with that unknown's column replaced by the right-hand side, divided by ${tex`M`}.
+The three solutions share subterms, and the test **terminates early**:
 compute ${tex`t`}, then ${tex`\gamma`}, then ${tex`\beta`}, rejecting as
 soon as one is out of range.
 
@@ -259,7 +261,7 @@ function hitTriangle(ray, A, B, C, t0, t1) {
   const eihf = e * i - h * f, gfdi = g * f - d * i, dheg = d * h - e * g;
   const akjb = a * k - j * b, jcal = j * c - a * l, blkc = b * l - k * c;
   const M = a * eihf + b * gfdi + c * dheg;
-  if (Math.abs(M) < 1e-12) return null;       // parallel to the plane
+  if (Math.abs(M) < 1e-12) return null;       // parallel to the plane, or a zero-area triangle
   const t = -(f * akjb + e * jcal + d * blkc) / M;
   if (t < t0 || t > t1) return null;
   const gamma = (i * akjb + h * jcal + g * blkc) / M;
@@ -389,9 +391,10 @@ slabWidget.redecorate((scene) => {
 
 In code, the three intervals come from one loop. Multiplying by
 ${tex`1/d_k`} swaps the bounds for a negative direction automatically and
-gives ${tex`\pm\infty`} for a ray parallel to a slab. If the origin lies
-exactly on a slab plane, ${tex`0\cdot\infty`} is NaN, which
-`Math.max` passes along, so the overlap test treats NaN as a miss:
+gives ${tex`\pm\infty`} for a ray parallel to a slab. If such a parallel ray also starts
+exactly on one of that slab's planes, ${tex`0\cdot\infty`} is NaN. `Math.max` and `Math.min` pass NaN
+along, and any comparison with NaN is false, so the overlap test below reports a miss. Check the
+interval like this, before choosing between ${tex`t_{\text{near}}`} and ${tex`t_{\text{far}}`}:
 
 ```js echo
 function boxInterval(ray, min, max) {
@@ -583,9 +586,10 @@ Raise the ring count to see the gap grow.
 With one box, a ray that hits it still tests all ${tex`N`} triangles. A
 box around **each part** of the mesh, and a box around those boxes,
 gives a tree: a **bounding volume hierarchy** (BVH). A ray that misses a
-box skips everything below it, so with a well-built BVH a ray typically
-visits close to ${tex`O(\log N)`} boxes (more when boxes overlap) and
-tests only the triangles in the few leaves it reaches. A BVH node is
+box skips everything below it. A well-built BVH is only about ${tex`\log_2 N`}
+levels deep (about 20 for a million triangles), so a ray typically tests a few dozen boxes
+(more when boxes overlap) and only the triangles in the few leaves it reaches, instead of all
+${tex`N`}. A BVH node is
 just another surface whose `hit` tests its box and then its children,
 so it plugs into the same `hit(ray, t0, t1)` interface.
 
@@ -601,9 +605,11 @@ has one direction ${tex`\mathbf l`} everywhere and no ${tex`1/r^2`}
 falloff, and the **ambient** light adds ${tex`k_a I_a`}. A **shadow ray**
 toward each light, over ${tex`[\epsilon, r]`} for a point light or
 ${tex`[\epsilon, \infty)`} for a directional one, decides whether that
-light counts; ambient light needs none. Here ${tex`\epsilon = 10^{-3}`}
-is the only guard against a ray hitting the surface it starts on, which
-suits a scene a few units across. Mirror
+light counts; ambient light needs none. A hit on the shadow ray means something blocks the light, so that
+light contributes 0. (The reading's shadow code has its two branches swapped: it says "if
+`srec.t` ${tex`<\infty`}, proceed with normal illumination; else return 0." It is the other way around.)
+Here ${tex`\epsilon = 10^{-3}`} is the only guard against a ray hitting the surface it starts on, which
+suits a unit-size scene. Mirror
 reflection **recurses** along
 ${tex`\mathbf r = \mathbf d - 2(\mathbf d\cdot\mathbf n)\mathbf n`},
 weighted by the color ${tex`k_m`}, up to a maximum depth.
@@ -972,7 +978,7 @@ blocks. Sampling with `uv` works for any image size, unlike `textureLoad`
 at the fragment's pixel position, which only works when the image is
 exactly canvas-sized. `writeTexture` takes the typed array directly, with
 no 256-byte row alignment (unlike `copyBufferToTexture`). Clamp each
-channel before scaling by 255 (a `Uint8Array` wraps 256 to 0), and set
+channel before scaling by 255 (a `Uint8Array` keeps only the value mod 256, so an overbright 306 becomes a dark 50), and set
 alpha to 255.
 
 ```js
@@ -1025,7 +1031,7 @@ and stops.
 
 Tracing one row fills four bytes per pixel. One ray goes through each pixel's center. Row 0 is the top
 of the image, so nothing needs flipping. Each channel is clamped before scaling, because a `Uint8Array`
-wraps 256 around to 0:
+keeps only the value mod 256 (306 would become 50):
 
 ```js echo
 function traceRow(y, pixels, cam, width, opts) {

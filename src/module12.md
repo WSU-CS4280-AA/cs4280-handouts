@@ -324,7 +324,7 @@ ${tex`[400, 700]`} nm. Trace the photon as in Module 10, and at each surface, wi
 canonical random number:
 
 ```js run=false
-R = schlickReflectance(lambda, angle);
+R = totalInternalReflection ? 1 : schlickReflectance(lambda, airSideAngle);
 if (xi() < R) traceReflectedPhoton();
 else traceRefractedPhoton();     // at a metal: absorbed instead
 // inside a medium, s is the path length (Beer's law):
@@ -740,7 +740,7 @@ function radiance(o, d) {
   if (!hit) return background(o, d);
   const q = randomDirection();   // q ~ p; θi: angle between q and the normal
   const weight = brdf(q, -d) * cosThetaI / p(q);
-  return emitted(hit) + weight * radiance(hit.x, q);
+  return emitted(hit, -d) + weight * radiance(hit.x, q);   // emission toward the viewer
 }
 ```
 
@@ -1101,7 +1101,7 @@ fn radiance(primary: Ray, seed: ptr<function, u32>) -> vec3<f32> {
   var specular = true;
   for (var depth = 0u; depth < P.maxDepth; depth++) {
     let h = sceneHit(ray, 1e30);
-    if (h.mat < 0) { break; }
+    if (h.mat < 0) { break; }   // a closed box: nothing out there (an open scene adds beta * sky here)
     let m = materials[h.mat];
     let x = ray.o + h.t * ray.d;
     if (any(m.emitted > vec3<f32>(0.0))) {
@@ -1124,6 +1124,11 @@ fn radiance(primary: Ray, seed: ptr<function, u32>) -> vec3<f32> {
   return L;
 }`;
 ```
+
+The flag `specular` is the "count each light once" rule from *Direct lighting*: it is true for the camera ray and after a
+mirror or glass bounce, when no `directLight` term has counted the light yet. The loop keeps both the **depth cap** and
+**Russian roulette**: roulette from depth 3 makes long paths cheap without bias, and the cap is a safety limit on the
+cost, which makes the image very slightly too dark (biased), as the furnace test showed.
 
 The **thin lens** starts each camera ray at a random point on the lens, using Module 11's disk warp, and aims it at the point this pixel
 would see on the plane of focus. All rays through the lens for this pixel meet at that point, matching the thin-lens rule. With a radius

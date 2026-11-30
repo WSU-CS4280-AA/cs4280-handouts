@@ -88,12 +88,29 @@ changes speed **instantly**, since that would take infinite force. The
 **spacing** of frames shows the speed: frames are close together near a stop
 and spread apart at full speed.
 
-Take a ball's height during one bounce, with ${tex`\tau`} running from 0 to 1.
-At constant speed, the height is a tent. Under gravity, it is a parabola:
+The animator controls this spacing with a **distance–time curve**
+${tex`s(t)`}, with ${tex`s`} and ${tex`t`} both scaled to ${tex`[0, 1]`}. Constant speed is
+${tex`s(t) = t`}. A common slow-in, slow-out curve is
+${tex`s(t) = 3t^2 - 2t^3`}, which starts and ends with zero slope:
 
 ```js echo
-const bounceHeight = (tau, H, gravity) =>
-  gravity ? 4 * H * tau * (1 - tau) : H * (1 - Math.abs(2 * tau - 1));
+const slowInOut = (t) => 3 * t * t - 2 * t ** 3;
+```
+
+Halfway through the time it should be halfway along, 0.5. But after a tenth
+of the time it should have covered only 0.028 of the distance, because it is
+still speeding up:
+
+```js echo
+[slowInOut(0.5), slowInOut(0.1)]
+```
+
+Gravity gives a similar effect for free. Take a ball's height during one
+bounce, with its phase running from 0 to 1. At constant speed, the height is a tent. Under gravity, it is a parabola:
+
+```js echo
+const bounceHeight = (phase, H, gravity) =>
+  gravity ? 4 * H * phase * (1 - phase) : H * (1 - Math.abs(2 * phase - 1));
 ```
 
 Both versions reach ${tex`H`} at the middle of the bounce. They differ on the
@@ -110,10 +127,10 @@ motion and squashes under force, more for faster or softer objects. The
 **volume must be preserved**, or the object will seem to grow or shrink. A ball
 of radius ${tex`R`} deformed into an ellipse with semi-axes ${tex`a, b`} keeps its
 area with ${tex`ab = R^2`} (in 3D, ${tex`abc = R^3`}). So stretching one axis
-by ${tex`s`} means dividing the other by ${tex`s`}:
+by a factor ${tex`k`} means dividing the other by ${tex`k`}:
 
 ```js echo
-const stretched = (R, s) => ({a: R * s, b: R / s});
+const stretched = (R, k) => ({a: R * k, b: R / k});
 ```
 
 The stretch should not change the product of the axes. With ${tex`R = 0.5`}, it
@@ -128,16 +145,16 @@ grows with the vertical speed, and for a moment around impact the ball squashes
 instead. Here `a` is the semi-axis along the motion and `b` is the one across it:
 
 ```js echo
-function ballState(tau, {timing, squash}) {
+function ballState(phase, {timing, squash}) {
   const R = 0.35, H = 2.4;
   const gravity = timing.startsWith("gravity");
-  const y = R + bounceHeight(tau, H, gravity);
+  const y = R + bounceHeight(phase, H, gravity);
   const vy = gravity
-    ? 4 * H * (1 - 2 * tau)
-    : 2 * H * Math.sign(0.5 - tau);
+    ? 4 * H * (1 - 2 * phase)
+    : 2 * H * Math.sign(0.5 - phase);
   if (!squash) return {y, a: R, b: R};
   let {a, b} = stretched(R, 1 + 0.06 * Math.abs(vy));
-  const contact = Math.min(tau, 1 - tau) / 0.06;
+  const contact = Math.min(phase, 1 - phase) / 0.06;
   if (contact < 1) {
     a = R * (0.6 + 0.4 * contact);
     b = (R * R) / a;
@@ -156,13 +173,13 @@ const ballForm = view(Inputs.form({
 ```js
 (() => {
   const scene = plane({width: 420, height: 380, domain: 3.2});
-  const tau = (now / 1200) % 1;
+  const phase = (now / 1200) % 1;
   for (let k = 0; k < 16; k++) {
     const g = ballState(k / 16, ballForm);
     scene.svg.append("ellipse").attr("cx", scene.x(-2.2 + k * 0.29)).attr("cy", scene.y(g.y - 3)).attr("rx", scene.x(g.b) - scene.x(0)).attr("ry", scene.x(g.a) - scene.x(0))
       .attr("fill", "none").attr("stroke", "steelblue").attr("stroke-opacity", 0.5);
   }
-  const b = ballState(tau, ballForm);
+  const b = ballState(phase, ballForm);
   scene.svg.append("line").attr("x1", 0).attr("x2", 420).attr("y1", scene.y(-3)).attr("y2", scene.y(-3)).attr("stroke", "gray");
   scene.svg.append("ellipse").attr("cx", scene.x(1.2)).attr("cy", scene.y(b.y - 3)).attr("rx", scene.x(b.b) - scene.x(0)).attr("ry", scene.x(b.a) - scene.x(0)).attr("fill", "orangered");
   return scene.svg.node();
@@ -342,8 +359,9 @@ keyWidget.redecorate((scene) => {
 The orange and green segments are the tangents arriving at and leaving the edited
 key. **Tension** ${tex`\tau > 0`} shortens both, so the curve turns more sharply at
 the key. **Continuity** ${tex`c \ne 0`} makes them differ, so the curve has a kink
-and is no longer ${tex`C^1`}: ${tex`c < 0`} bends toward a **corner**, and
-${tex`c > 0`} makes the curve **overshoot**. **Bias** ${tex`b > 0`} leans toward
+and is no longer ${tex`C^1`}: ${tex`c < 0`} makes a sharp **corner**, like
+straight lines meeting at the key, and ${tex`c > 0`} makes a corner bent the other
+way, so the curve **bulges** out at the key (a boxy look). **Bias** ${tex`b > 0`} leans toward
 the previous key, carrying its motion through, and ${tex`b < 0`} leans toward the
 next. Useful values lie in ${tex`[-1, 1]`}. Drag the keys to change their times and
 values.
@@ -561,7 +579,10 @@ const euler = (yaw, pitch, roll) =>
 
 Now nudge an angle by 1°. The nudge is itself a small rotation, equal to the new
 orientation times the inverse of the old one, which for a rotation is its
-transpose. A small rotation's axis can be read from its skew-symmetric part:
+transpose. A small rotation by angle ${tex`\theta`} about the unit axis ${tex`\mathbf n`} is
+${tex`R \approx I + \theta\,[\mathbf n]_\times`}, where ${tex`[\mathbf n]_\times`} is the
+matrix that computes ${tex`\mathbf n \times \mathbf p`}. That matrix is skew-symmetric (its
+transpose is its negative), so the differences of opposite off-diagonal entries give the axis:
 
 ```js echo
 const transpose3 = (A) => A[0].map((_, j) => A.map((r) => r[j]));
@@ -1287,7 +1308,7 @@ hard, and the bigger the change, the worse the result.
 
 ## Physics, Procedures, and Groups
 
-### Explicit vs. implicit integration
+### Explicit vs. implicit schemes
 
 Use physics when other methods cannot give realistic results: **fluids** (including smoke and
 fire), **cloth**, **rigid bodies**, and **elastic** objects. **Finite differences** replace
@@ -1301,6 +1322,12 @@ For ${tex`y' = f(y)`} with step ${tex`\Delta t`}, there are two basic schemes:
 - **Explicit (forward) Euler:** ${tex`y_{n+1} = y_n + \Delta t\, f(y_n)`}. Each unknown comes directly from known values. It is simple, but it can become **unstable** for large steps.
 - **Implicit (backward) Euler:** ${tex`y_{n+1} = y_n + \Delta t\, f(y_{n+1})`}. Unknowns appear together, so each step solves a **system of equations**. It is typically stable even for large steps.
 
+A third scheme, **semi-implicit Euler**, is used for particles. It updates the velocity first,
+then moves with the **new** velocity. It is explicit, but more stable. We will test it on a spring
+below.
+
+### Stability
+
 The simplest test is ${tex`y' = -y`}, with exact solution ${tex`e^{-t}`}. Each scheme just
 multiplies ${tex`y`} by a constant at each step. Solving the implicit equation for
 ${tex`y_{n+1}`} gives its factor:
@@ -1311,7 +1338,8 @@ const implicitFactor = (dt) => 1 / (1 + dt);
 ```
 
 If the factor's magnitude is above 1, the solution grows even though the exact solution
-decays, so explicit Euler is stable only for ${tex`\Delta t \le 2`}. At
+decays, so explicit Euler decays only for ${tex`\Delta t < 2`} (at ${tex`\Delta t = 2`} the
+factor is ${tex`-1`}, and it oscillates forever). At
 ${tex`\Delta t = 2.5`}, its factor should be ${tex`-1.5`}, which flips the sign and grows.
 The implicit factor should be about 0.286:
 
@@ -1319,12 +1347,11 @@ The implicit factor should be about 0.286:
 show([explicitFactor(2.5), implicitFactor(2.5)])
 ```
 
-### Stability on a spring
+### Stability in practice: a spring
 
 Now take a spring, ${tex`x'' = -x`}, whose exact motion neither grows nor decays. It has two
-state variables, ${tex`x`} and ${tex`v`}, so one step of each method updates both. A third
-method joins the first two. **Semi-implicit Euler** updates the velocity first, then moves with
-the **new** velocity. It is explicit, but more stable. For implicit Euler, solving the two
+state variables, ${tex`x`} and ${tex`v`}, so one step of each method updates both, and
+semi-implicit Euler joins the comparison. For implicit Euler, solving the two
 equations together gives ${tex`x_{n+1}`} directly:
 
 ```js echo
@@ -1383,7 +1410,7 @@ const springDt = view(Inputs.range([0.05, 0.8], {value: 0.3, step: 0.01, label: 
 The thick gray line is the exact motion. **Explicit** Euler gains energy every step and eventually
 blows up: its errors grow exponentially, and the result becomes **meaningless**. **Implicit** Euler
 loses energy and settles, which is inaccurate but **stable** at any step. **Semi-implicit**
-(symplectic) Euler, one reordered line, stays bounded and is the usual choice for games. Animation
+Euler, one reordered line, stays bounded and is the usual choice for games. Animation
 tolerates **inaccuracy** much better than **instability**.
 
 Computing the forces, especially **collision detection**, often costs more than the solver itself.
@@ -1677,16 +1704,19 @@ function steeringUrges(b, boids, radius) {
 ```
 
 Plain averaging of the urges can cancel out and leave the boid going nowhere. **Acceleration allocation** is better:
-each boid has a fixed acceleration budget, handed to the urges in priority order until it runs out:
+each boid has a fixed acceleration budget, handed to the urges in priority order until it runs out. The budget
+counts the **size** of each urge it grants (`spent`), not the length of the summed vector, so two opposite urges cannot
+cancel out and free up room for a third:
 
 ```js echo
 const maxAccel = 0.12;
 function allocate(acc, want) {
-  const room = Math.max(0, maxAccel - Math.hypot(acc.x, acc.y));
   const len = Math.hypot(want.x, want.y);
-  const scale = len > room ? room / len : 1;
-  acc.x += want.x * scale;
-  acc.y += want.y * scale;
+  if (len === 0) return acc;
+  const take = Math.min(len, maxAccel - acc.spent);
+  acc.x += want.x * take / len;
+  acc.y += want.y * take / len;
+  acc.spent += take;
   return acc;
 }
 ```
@@ -1695,16 +1725,17 @@ The first urge below is larger than the budget, so it should take all of it, giv
 then gets nothing, so ${tex`y`} should stay 0:
 
 ```js echo
-allocate(allocate({x: 0, y: 0}, {x: 1, y: 0}), {x: 0, y: 1})
+allocate(allocate({x: 0, y: 0, spent: 0}, {x: 1, y: 0}), {x: 0, y: 1})
 ```
 
-Separation goes first, then alignment, then cohesion. Alignment steers toward the neighbors' average velocity, and
-cohesion toward their center:
+Our boids have no obstacles, so separation plays the role of collision avoidance. It goes
+first, then alignment (velocity matching), then cohesion, the order the reading recommends.
+Alignment steers toward the neighbors' average velocity, and cohesion toward their center:
 
 ```js echo
 function boidAccel(b, boids, form) {
   const {sep, ali, coh, n} = steeringUrges(b, boids, form.radius);
-  const acc = {x: 0, y: 0};
+  const acc = {x: 0, y: 0, spent: 0};
   if (!n) return acc;
   const s = form.separation * 0.6;
   const a = form.alignment * 0.05, c = form.cohesion * 0.002;
@@ -1736,13 +1767,16 @@ const flockCanvas = (() => { const c = document.createElement("canvas"); c.width
   invalidation.then(() => (running = false));
   function step() {
     if (!running) return;
-    for (const b of boids) {
-      const acc = boidAccel(b, boids, flockForm);
+    // pass 1: every acceleration from the old velocities, so processing order does not matter
+    const accs = boids.map((b) => boidAccel(b, boids, flockForm));
+    boids.forEach((b, i) => {
+      const acc = accs[i];
       b.vx += acc.x; b.vy += acc.y;
       const sp = Math.hypot(b.vx, b.vy);
       if (sp > maxSpeed) { b.vx *= maxSpeed / sp; b.vy *= maxSpeed / sp; }
       if (sp < 0.8) { b.vx *= 0.8 / (sp + 1e-6); b.vy *= 0.8 / (sp + 1e-6); }
-    }
+    });
+    // pass 2: move everyone (and draw)
     ctx.fillStyle = "#0e1420"; ctx.fillRect(0, 0, flockW, flockH);
     ctx.fillStyle = "#ffd27a";
     for (const b of boids) {
@@ -1764,6 +1798,7 @@ const flockCanvas = (() => { const c = document.createElement("canvas"); c.width
 flockCanvas
 ```
 
+The hidden update also clamps each boid's speed to a realistic range, as the reading advises.
 Set alignment and cohesion to 0: the boids just avoid each other. Turn
 alignment up: they stream in parallel. Cohesion pulls them into clumps,
 and separation keeps the clumps from collapsing. Group behavior
@@ -1801,7 +1836,8 @@ animate({canvas, device, context, onFrame: ({renderPass, dt, time}) => {
 ```
 
 Keyframes use the **absolute** time `t`, while physics steps use the **elapsed** time `step`.
-`animate` does not clamp `dt`, so we do. It also attaches a `depth24plus` depth buffer, so a
+`animate` does not clamp `dt`, so we do. For stiff physics, a sturdier choice is a **fixed** step: add the clamped `dt`
+to a leftover-time counter and take as many fixed-size steps as fit, keeping the remainder for the next frame. It also attaches a `depth24plus` depth buffer, so a
 pipeline drawn with it declares `depthStencil` with that format. The two figures below share
 one GPU `device` and run their own frame loops with the same two kinds of time. Their
 setup code is hidden, and any error from the device appears here:
@@ -1850,7 +1886,9 @@ show([sampleTrack(elbowTrack, 1.3), sampleTCB(elbowTrack, 1.3)])
 
 ### Skinning in the vertex shader
 
-The arm combines the track with a quaternion and with skinning. Each vertex stores four joint
+The quaternion code from the slides' *Quaternions in JavaScript* and *Slerp in JavaScript*
+(`qMul`, `qToMat4`, `qSlerp`) is the code we built in *Quaternions* and *Interpolating
+quaternions* above, so it is reused here as is. The arm combines the track with a quaternion and with skinning. Each vertex stores four joint
 indices and four weights. The shader's inputs are the camera, an array of joint matrices (each
 one joint world × inverse bind), and these vertex attributes:
 
@@ -1875,7 +1913,10 @@ struct VOut {
 ```
 
 The vertex shader blends the matrices. This gives the same point as blending the positions
-${tex`\mathbf d_i`}, by linearity, and it can transform the normal with the same `M`:
+${tex`\mathbf d_i`}, by linearity, and it can transform the normal with the same `M`. A ${tex`w`} of 0 drops the
+translation, which is all a normal needs while the joints only rotate and move; a joint that scales unevenly would need
+the inverse transpose (Module 07). Blending also shortens the normal, so the fragment shader renormalizes it. Four joints
+per vertex keep each vertex's data a fixed, small size:
 
 ```js echo
 const wgslSkinVertex = `
@@ -2471,7 +2512,7 @@ also reads its neighbors, ideally found with a uniform spatial grid (Module 07).
 6. ${tex`[\cos 45°;\ 0, 0, \sin 45°]`}. In ${tex`q\,p\,q^{-1}`}, the two minus signs cancel.
 7. The Jacobian is a linearization valid only near the current pose. Damping limits the step near singular poses at the cost of slower convergence.
 8. It averages the vertex positions produced by the different joints. Positions on opposite sides of the bend average toward the joint.
-9. Semi-implicit Euler updates the velocity first and moves the position with the new velocity, which makes the scheme symplectic.
+9. Semi-implicit Euler updates the velocity first and moves the position with the new velocity, which keeps the spring's energy bounded instead of letting it grow.
 10. Keys are defined at absolute times. Physics steps must be small and bounded, or a long pause produces one huge, unstable step.
 
 </details>

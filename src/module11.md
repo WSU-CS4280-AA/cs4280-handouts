@@ -582,8 +582,9 @@ across the interval rather than crawl along it: base 2 starts 0.5, 0.25,
 
 The **Halton sequence** makes point ${tex`k`} equal to
 ${tex`(\Phi_2(k), \Phi_3(k), \dots)`}, with one prime base per dimension.
-The **Hammersley set** is ${tex`(k/N, \Phi_2(k))`}, which needs ${tex`N`}
-in advance.
+The **Hammersley set** is ${tex`(k/N, \Phi_2(k))`} for ${tex`k = 0, \dots, N - 1`}, which needs ${tex`N`}
+in advance. Halton usually starts at ${tex`k = 1`}, since point 0 is the corner ${tex`(0, 0)`}; the plots
+below do both.
 
 ```js echo
 const halton = (k) => ({x: radicalInverse(k, 2), y: radicalInverse(k, 3)});
@@ -695,16 +696,21 @@ monotonic, each stratum of ${tex`\xi`} maps to one stratum of ${tex`x`}:
 
 ### Inversion in 2D: the disk
 
-For a 2D density with joint CDF ${tex`F(x, y)`}, pick ${tex`x`} from the
-**marginal** CDF ${tex`F(x, y_{\max})`}, then pick ${tex`y`} from the
-conditional CDF ${tex`F(x_i, y) / F(x_i, y_{\max})`}. If ${tex`p`} is
-**separable**, ${tex`p(x, y) = g(x)\,h(y)`}, invert each dimension on its
-own.
+For a 2D density ${tex`p(x, y)`}, pick ${tex`x`} from the **marginal**
+density ${tex`\int p(x, y)\,dy`}, then pick ${tex`y`} from the
+**conditional** density along that slice,
+${tex`p(x_i, y) / \int p(x_i, y')\,dy'`}. If ${tex`p`} is **separable**,
+${tex`p(x, y) = g(x)\,h(y)`}, invert each dimension on its own.
 
-In other words, this is 1D inversion done twice. The marginal CDF describes
-${tex`x`} alone, ignoring ${tex`y`}. Once ${tex`x_i`} is chosen, the conditional
-CDF describes ${tex`y`} along that slice, and the division rescales it to end
-at 1.
+In other words, this is 1D inversion done twice. The marginal density describes
+${tex`x`} alone, with ${tex`y`} added up. Once ${tex`x_i`} is chosen, the
+conditional density describes ${tex`y`} along the line ${tex`x = x_i`}, and the
+division rescales it to total 1.
+
+**Book erratum:** the book picks ${tex`y`} from
+${tex`F(x_i, y) / F(x_i, y_{\max})`}, where ${tex`F`} is the joint CDF. That
+ratio describes ${tex`y`} given ${tex`x < x_i`}, not ${tex`x = x_i`}, so it is
+right only for separable densities such as the disk.
 
 A uniform disk is separable in ${tex`(r, \phi)`}, with
 ${tex`dA = r\,dr\,d\phi`}:
@@ -827,7 +833,8 @@ For a disk, keep ${tex`(x,y)`} in ${tex`[-1,1]^2`} with
 ${tex`x^2 + y^2 < 1`}. The same idea samples any ${tex`p`} on
 ${tex`[a, b]`} with ${tex`p < M`}: pick points in
 ${tex`[a,b] \times [0,M]`} and keep those under the curve. Normalizing
-points kept in the unit **ball** (52% accepted) gives uniform **directions**.
+points kept in the unit **ball** (52% accepted), dividing each by its length, gives uniform **directions**;
+skip points very near the center, where that division blows up.
 
 The code for the disk is a uniform draw followed by a filter,
 `drawCandidates(n).filter(inUnitDisk)`:
@@ -987,7 +994,9 @@ const metroForm = view(Inputs.form({
 
 The histogram matches ${tex`f/\int f`} (red). The trace shows that samples
 are **correlated**. With tiny steps the chain rarely jumps between the two
-bumps. With huge steps most proposals are rejected. Metropolis Light
+bumps. With huge steps most proposals are rejected. In practice the first samples are thrown away
+(**burn-in**) while the chain forgets its arbitrary start. And because the samples follow
+${tex`f/\int f`}, using them as ${tex`p`} in ${tex`g/p`} also needs the total ${tex`\int f`}, estimated separately. Metropolis Light
 Transport uses the same idea on light paths.
 
 ## Example: Fair Random Lines
@@ -1322,7 +1331,7 @@ fn sampleCosineHemisphere(xi: vec2<f32>) -> vec3<f32> {
 
 That direction is in local coordinates, with ${tex`z`} along the axis, but
 surfaces can face any way. `toWorld` builds an orthonormal basis around the
-normal, which plays the role of ${tex`\mathbf w`}. The helper axis `a` only
+normal, which plays the role of ${tex`\mathbf w`} and must be unit length. The helper axis `a` only
 needs to be not parallel to the normal, so that the cross product is well
 defined. WGSL's `select(falseValue, trueValue, condition)` makes that choice:
 

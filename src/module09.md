@@ -622,13 +622,17 @@ After ${cutSteps} cuts the polygon has ${tex`2^{n+1}+1`} = ${2 ** (cutSteps + 1)
 and lies almost on the gray limit curve.
 
 Subdivision also gives an **adaptive** way to draw a curve: split until
-each piece's control points are nearly collinear. The convex hull
-guarantees that a line segment is then close to the piece:
+each piece's inner control points lie close to the chord. The convex hull
+guarantees that a line segment is then close to the piece. Measure the distance to the chord
+**segment**, not the infinite line through it: a handle lying on that line but past an end point
+makes the curve overshoot, and when ${tex`P_0 = P_3`} (a closed loop) the line is not even defined:
 
 ```js echo
-const distanceToLine = (p, a, b) =>
-  Math.abs((b.x - a.x) * (a.y - p.y) - (a.x - p.x) * (b.y - a.y))
-  / (Math.hypot(b.x - a.x, b.y - a.y) || 1);
+function distanceToSegment(p, a, b) {
+  const dx = b.x - a.x, dy = b.y - a.y, len2 = dx * dx + dy * dy;
+  const t = len2 > 0 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2)) : 0;
+  return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+}
 ```
 
 If both inner control points are close to the chord, the piece is flat enough and its end point
@@ -636,8 +640,8 @@ is emitted. Otherwise, split and recurse:
 
 ```js echo
 function flattenBezier(P, tol, out = [P[0]]) {
-  const flat = distanceToLine(P[1], P[0], P[3]) < tol
-    && distanceToLine(P[2], P[0], P[3]) < tol;
+  const flat = distanceToSegment(P[1], P[0], P[3]) < tol
+    && distanceToSegment(P[2], P[0], P[3]) < tol;
   if (flat) { out.push(P[3]); return out; }
   const {left, right} = splitBezier(P, 0.5);
   flattenBezier(left, tol, out);
